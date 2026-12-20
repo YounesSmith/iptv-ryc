@@ -262,12 +262,28 @@ var Api = (function () {
 
   /* ---------- Replay (rattrapage) : programmes passés d'une chaîne ---------- */
   function canReplay() { return !!pl && pl.type !== 'm3u'; }
+  // Les chaînes européennes (France, Belgique, Suisse, Luxembourg) sont affichées à l'heure de Paris
+  var EU_RE = /(^|[^a-z])(fr|fra|france|french|be|bel|belgique|belgium|suisse|swiss|lux|luxembourg)([^a-z]|$)/i;
+  function replayTz(ch) {
+    if (!ch || !data) return '';
+    var c = (data.liveCats || []).filter(function (x) { return x.id === ch.cat; })[0];
+    return (EU_RE.test(c ? c.name : '') || EU_RE.test(ch.name || '')) ? 'fr' : '';
+  }
+  function lastSunday(y, m) { var d = new Date(Date.UTC(y, m + 1, 0)); return Date.UTC(y, m, d.getUTCDate() - d.getUTCDay(), 1) / 1000; }
+  function parisOffset(t) { // en secondes : +1 h l'hiver, +2 h l'été
+    var y = new Date(t * 1000).getUTCFullYear();
+    return (t >= lastSunday(y, 2) && t < lastSunday(y, 9)) ? 7200 : 3600;
+  }
+  function replayShift(ch, t) {
+    if (replayTz(ch) !== 'fr') return 0;
+    return parisOffset(t) + new Date(t * 1000).getTimezoneOffset() * 60;
+  }
   function replayDays(ch) { return ch && ch.archive ? Math.max(1, Math.min(14, ch.archiveDays || 3)) : 0; }
   function archiveEpg(ch) {
     if (!canReplay() || !ch.archive) return Promise.resolve([]);
     var key = 'arch.' + ch.id, c = net[key];
     if (c && Date.now() - c.at < 300000) return Promise.resolve(c.list);
-    var off = (Number(Store.settings().epgOffset) || 0) * 3600, now = Date.now() / 1000;
+    var now = Date.now() / 1000;
     var oldest = now - replayDays(ch) * 86400;
     return U.json(apiUrl('get_simple_data_table', { stream_id: ch.id }), { timeout: 20000 }).then(function (r) {
       var list = arr(r && r.epg_listings).map(function (e) {
@@ -275,7 +291,7 @@ var Api = (function () {
         var en = Number(e.stop_timestamp) || Date.parse(String(e.end || e.stop).replace(' ', 'T')) / 1000;
         // heure de début telle que le serveur la connaît (utilisée dans l'adresse du replay)
         var raw = String(e.start || '').replace('T', ' ');
-        return { title: U.b64(e.title), desc: U.b64(e.description), start: st + off, end: en + off, utcStart: st, utcEnd: en, raw: raw,
+        return { title: U.b64(e.title), desc: U.b64(e.description), start: st + replayShift(ch, st), end: en + replayShift(ch, en), utcStart: st, utcEnd: en, raw: raw,
           has: e.has_archive == 1 || e.has_archive === '1' || e.has_archive === true };
       }).filter(function (e) { return e.end > e.start && e.utcEnd < now && e.utcStart >= oldest; })
         .sort(function (a, b) { return a.start - b.start; });
@@ -311,5 +327,5 @@ var Api = (function () {
     sync: sync, load: load, hasData: hasData, needsSync: needsSync, counts: counts, all: all, findLive: findLive,
     liveCats: liveCats, liveIn: liveIn, vodCats: vodCats, vodIn: vodIn, seriesCats: seriesCats, seriesIn: seriesIn,
     vodInfo: vodInfo, seriesInfo: seriesInfo, epg: epg, shortEpg: shortEpg, streamUrl: streamUrl,
-    canReplay: canReplay, replayDays: replayDays, archiveEpg: archiveEpg, replayUrl: replayUrl, replayChannels: replayChannels };
+    canReplay: canReplay, replayDays: replayDays, replayTz: replayTz, replayShift: replayShift, archiveEpg: archiveEpg, replayUrl: replayUrl, replayChannels: replayChannels };
 })();

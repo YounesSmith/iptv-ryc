@@ -339,6 +339,7 @@
     }
     function drawDays() {
       var now = Date.now() / 1000, n = cur ? Api.replayDays(cur) : 0; days = [];
+      now += Api.replayShift(cur, now);
       for (var i = 0; i <= n; i++) days.push(dayStart(now) - i * 86400);
       U.$('#rd', node).innerHTML = days.map(function (t, i) { return '<span class="rday focusable' + (i === day ? ' active' : '') + '" data-zone="rd" data-d="' + i + '">' + esc(dayLabel(i, t)) + '</span>'; }).join('');
     }
@@ -360,7 +361,8 @@
       var box = U.$('#ri', node);
       if (!cur) { box.innerHTML = ''; return; }
       var head = '<div class="info-logo" style="' + U.img(cur.icon) + '"></div><div class="info-title">' + esc(cur.name) + '</div>' +
-        '<div class="info-sub">Replay disponible sur ' + Api.replayDays(cur) + ' jour' + (Api.replayDays(cur) > 1 ? 's' : '') + '</div>';
+        '<div class="info-sub">Replay disponible sur ' + Api.replayDays(cur) + ' jour' + (Api.replayDays(cur) > 1 ? 's' : '') +
+        (Api.replayTz(cur) === 'fr' ? ' · heures de France' : '') + '</div>';
       if (!e) { box.innerHTML = head + '<div class="epgbox"><span class="tag">Replay</span><div class="tm" style="margin-top:12px">Choisis un jour puis un programme.</div></div>'; return; }
       var d = new Date(e.start * 1000);
       box.innerHTML = head + '<div class="epgbox"><span class="tag">' + (e.has ? 'Replay' : 'Non disponible') + '</span><div class="ttl">' + esc(e.title) + '</div>' +
@@ -411,6 +413,19 @@
         if (el.classList.contains('chan')) { var i = Number(el.getAttribute('data-i')); prog.ensure(i); if (!cur || String(chans[i].id) !== String(cur.id)) { clearTimeout(this._t); this._t = setTimeout(function () { pickChan(i, false); }, 350); } }
         else if (el.classList.contains('rday')) { var d = Number(el.getAttribute('data-d')); if (d !== day) { day = d; U.$all('.rday', node).forEach(function (x) { x.classList.toggle('active', Number(x.getAttribute('data-d')) === day); }); drawProgs(false); info(null); } }
         else if (el.classList.contains('rprog')) info(progs[Number(el.getAttribute('data-p'))]);
+      },
+      onKey: function (k, el) {
+        if (!el || !el.classList.contains('rprog') || (k !== 'down' && k !== 'up')) return false;
+        var items = U.$all('.rprog', node), idx = items.indexOf(el);
+        if (k === 'down') {
+          if (idx < items.length - 1) { Nav.focus(items[idx + 1]); return true; }
+          // fin de la journée : on passe au jour précédent (programmes plus anciens)
+          if (day < days.length - 1) { day++; drawDays(); drawProgs(true); var f = node.querySelector('.rprog'); if (f) info(progs[Number(f.getAttribute('data-p'))]); }
+          return true;
+        }
+        if (idx > 0) { Nav.focus(items[idx - 1]); return true; }
+        var dEl = node.querySelector('.rday[data-d="' + day + '"]'); if (dEl) Nav.focus(dEl);
+        return true;
       },
       onEnter: function (el) {
         if (el.classList.contains('chan')) { var i = Number(el.getAttribute('data-i')); if (!cur || String(chans[i].id) !== String(cur.id)) pickChan(i, true); else { var f = node.querySelector('.rprog'); if (f) Nav.focus(f); } return; }

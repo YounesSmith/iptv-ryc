@@ -20,7 +20,7 @@ var Player = (function () {
   function help() {
     var s = '<span class="dot">•</span>';
     if (isLive()) return '◀ ▶ infos ' + s + ' <span class="k">OK</span> options ' + s + ' ▲▼ chaîne précédente / suivante ' + s + ' <span class="k">Retour</span> quitter';
-    return '◀ ▶ reculer / avancer 10 s ' + s + ' <span class="k">OK</span> pause ' + s + ' ▼ options ' + s + ' <span class="k">Retour</span> quitter';
+    return '◀ ▶ déplacer ' + s + ' <span class="k">0-9</span> aller à la minute ' + s + ' <span class="k b">Bleu</span> +3 min ' + s + ' <span class="k">OK</span> pause ' + s + ' ▼ options ' + s + ' <span class="k">Retour</span> quitter';
   }
 
   function fillUI() {
@@ -55,6 +55,8 @@ var Player = (function () {
     if (!st || isLive()) return;
     var t = curTime(), d = duration();
     if (d > 0) {
+      marks(d);
+      if (scrub) return;
       var pc = Math.min(100, t / d * 100);
       el('p-fill').style.width = pc + '%'; el('p-knob').style.left = pc + '%';
       el('p-cur').textContent = U.dur(t); el('p-dur').textContent = U.dur(d);
@@ -63,7 +65,12 @@ var Player = (function () {
 
   /* ---------- Moteur ---------- */
   function curTime() { try { return av ? av.getCurrentTime() / 1000 : (video.currentTime || 0); } catch (e) { return 0; } }
-  function duration() { try { return av ? av.getDuration() / 1000 : (isFinite(video.duration) ? video.duration : 0); } catch (e) { return 0; } }
+  function duration() {
+    var d = 0;
+    try { d = av ? av.getDuration() / 1000 : (isFinite(video.duration) ? video.duration : 0); } catch (e) { d = 0; }
+    if (!(d > 0) && st && st.item.durationSecs) d = st.item.durationSecs;
+    return d > 0 ? d : 0;
+  }
 
   function stopEngine() {
     clearTimeout(startTimer);
@@ -218,6 +225,8 @@ var Player = (function () {
     if (!st) return;
     savePos(false);
     var cb = st.onClose, it = st.item;
+    clearTimeout(scrubTimer); scrub = null; clearTimeout(numTimer); numBuf = ''; el('numzap').classList.add('hidden');
+    if (el('p-target')) el('p-target').classList.add('hidden'); el('p-fill').parentNode.classList.remove('scrub');
     clearInterval(progTimer); clearInterval(saveTimer); clearTimeout(hideTimer);
     closeOptions();
     stopEngine();
@@ -238,13 +247,82 @@ var Player = (function () {
       else { av ? av.pause() : video.pause(); status('❚❚&nbsp; Pause'); showUI(true); }
     } catch (e) {}
   }
-  function seek(delta) {
-    if (!st || isLive()) return;
-    var d = duration(), t = Math.max(0, Math.min(d - 5, curTime() + delta));
-    try { if (av) av.seekTo(t * 1000, function () {}, function () {}); else video.currentTime = t; } catch (e) {}
+  function seekTo(t) {
+    var d = duration();
+    t = Math.max(0, d ? Math.min(d - 5, t) : t);
+    try { if (av) av.seekTo(Math.round(t * 1000), function () {}, function () {}); else video.currentTime = t; } catch (e) {}
     el('p-cur').textContent = U.dur(t);
     if (d) { el('p-fill').style.width = (t / d * 100) + '%'; el('p-knob').style.left = (t / d * 100) + '%'; }
     showUI();
+  }
+  function seek(delta) {
+    if (!st || isLive()) return;
+    seekTo(curTime() + delta);
+  }
+
+  /* Repères toutes les 10 minutes sur la barre */
+  function marks(d) {
+    var tr = el('p-fill') && el('p-fill').parentNode;
+    if (!tr || tr.getAttribute('data-md') === String(Math.round(d))) return;
+    tr.setAttribute('data-md', String(Math.round(d)));
+    U.$all('.p-mark', tr).forEach(function (m) { m.parentNode.removeChild(m); });
+    if (d < 1200 || d > 6 * 3600) return;
+    for (var t = 600; t < d - 30; t += 600) {
+      var m = document.createElement('span'); m.className = 'p-mark' + (t % 3600 === 0 ? ' h' : '');
+      m.style.left = (t / d * 100) + '%'; tr.appendChild(m);
+    }
+  }
+
+  /* Curseur : ◀ ▶ déplacent un repère sans couper la vidéo, OK saute, Retour annule */
+  var scrub = null, scrubTimer;
+  function scrubLabel(t) {
+    var tr = el('p-fill').parentNode, lb = el('p-target');
+    if (!lb) { lb = document.createElement('div'); lb.id = 'p-target'; tr.appendChild(lb); }
+    var d = duration();
+    lb.innerHTML = U.dur(t) + (d ? '<small> / ' + U.dur(d) + '</small>' : '');
+    lb.style.left = (d ? t / d * 100 : 0) + '%';
+    lb.classList.remove('hidden');
+    tr.classList.add('scrub');
+  }
+  function scrubEnd(apply) {
+    clearTimeout(scrubTimer);
+    if (!scrub) return;
+    var t = scrub.t; scrub = null;
+    var lb = el('p-target'); if (lb) lb.classList.add('hidden');
+    var tr = el('p-fill').parentNode; tr.classList.remove('scrub');
+    if (apply) seekTo(t); else { tick(); showUI(); }
+  }
+  function scrubMove(dir) {
+    if (!st || isLive()) return;
+    var now = Date.now(), d = duration();
+    if (!scrub) scrub = { t: curTime(), n: 0, last: 0 };
+    scrub.n = now - scrub.last < 450 ? scrub.n + 1 : 0;
+    scrub.last = now;
+    var step = scrub.n < 5 ? 10 : scrub.n < 12 ? 30 : scrub.n < 24 ? 60 : 300;
+    scrub.t = Math.max(0, scrub.t + dir * step);
+    if (d) scrub.t = Math.min(d - 5, scrub.t);
+    if (d) { el('p-fill').style.width = (scrub.t / d * 100) + '%'; el('p-knob').style.left = (scrub.t / d * 100) + '%'; }
+    scrubLabel(scrub.t);
+    showUI(true);
+    clearTimeout(scrubTimer);
+    scrubTimer = setTimeout(function () { scrubEnd(true); }, 2500);
+  }
+
+  /* Chiffres pendant un replay / film : aller à la minute tapée (45 = 45:00, 105 = 1:05:00) */
+  function gotoDigit(dg) {
+    numBuf = (numBuf + dg).slice(-4);
+    var n = numBuf, h = 0, m = 0;
+    if (n.length <= 2) m = Number(n); else { h = Number(n.slice(0, n.length - 2)); m = Number(n.slice(-2)); }
+    var t = h * 3600 + m * 60, z = el('numzap');
+    z.innerHTML = '<small style="font-size:34px;display:block;font-weight:700">Aller à</small>' + U.dur(t);
+    z.classList.remove('hidden');
+    clearTimeout(numTimer);
+    numTimer = setTimeout(function () {
+      z.classList.add('hidden'); numBuf = '';
+      var d = duration();
+      if (d && t >= d) { U.toast('La vidéo dure ' + U.dur(d)); return; }
+      seekTo(t);
+    }, 1600);
   }
 
   function zapDigit(d) {
@@ -347,15 +425,17 @@ var Player = (function () {
       return true;
     }
     switch (k) {
-      case 'back': case 'stop': close(); return true;
-      case 'enter': if (live) openOptions(); else togglePause(); return true;
+      case 'back': if (scrub) { scrubEnd(false); return true; } close(); return true;
+      case 'stop': close(); return true;
+      case 'enter': if (scrub) { scrubEnd(true); return true; } if (live) openOptions(); else togglePause(); return true;
       case 'playpause': case 'pause': if (!live) togglePause(); return true;
       case 'play': if (!live) { try { av ? av.play() : video.play(); status(''); } catch (e) {} } return true;
       case 'up': case 'chup': if (live) go(st.index + 1, 0); else showUI(); return true;
       case 'down': if (live) go(st.index - 1, 0); else openOptions(); return true;
       case 'chdown': if (live) go(st.index - 1, 0); return true;
-      case 'left': if (live) showUI(); else seek(-10); return true;
-      case 'right': if (live) showUI(); else seek(10); return true;
+      case 'left': if (live) showUI(); else scrubMove(-1); return true;
+      case 'right': if (live) showUI(); else scrubMove(1); return true;
+      case 'blue': if (!live) seek(180); return true;
       case 'rew': seek(-60); return true;
       case 'ff': seek(60); return true;
       case 'info': case 'green': openOptions(); return true;
@@ -365,6 +445,7 @@ var Player = (function () {
         return true;
     }
     if (/^\d$/.test(k) && live) { zapDigit(k); return true; }
+    if (/^\d$/.test(k) && !live) { gotoDigit(k); return true; }
     showUI();
     return true;
   }
