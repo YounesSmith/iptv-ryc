@@ -443,3 +443,12 @@ body.playing #loader { background: rgba(0,0,0,.25); }
 .rprog.focused .rt, .rprog.focused .rico { color: #fff; }
 .g-rp { color: var(--blue); margin-left: 6px; display: inline-flex; }
 .chan.rc { gap: 10px; padding: 8px 10px; } .chan.rc .num { width: 46px; font-size: 22px; } .chan.rc .vbar { display: none; } .chan.rc .lg { width: 56px; height: 40px; } .chan.rc .nm { font-size: 24px; }
+
+/* Curseur de déplacement dans la vidéo */
+.p-mark { position: absolute; top: -6px; width: 3px; height: 24px; margin-left: -1px; background: rgba(255,255,255,.55); border-radius: 2px; }
+.p-mark.h { width: 5px; margin-left: -2px; background: #fff; }
+#p-target { position: absolute; bottom: 34px; transform: translateX(-50%); background: var(--blue); color: #fff; font-size: 44px; font-weight: 900; padding: 8px 26px; border-radius: 18px; white-space: nowrap; box-shadow: 0 8px 22px rgba(0,0,0,.45); }
+#p-target small { font-size: 26px; font-weight: 700; opacity: .85; }
+#p-target::after { content: ''; position: absolute; left: 50%; bottom: -12px; margin-left: -12px; border: 12px solid transparent; border-bottom: 0; border-top-color: var(--blue); }
+.p-track.scrub .p-knob { width: 40px; height: 40px; margin: -20px 0 0 -20px; background: var(--blue2); border: 5px solid #fff; }
+.p-help .k.b { background: #1f4fd8; }
